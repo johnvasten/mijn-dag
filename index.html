@@ -504,15 +504,18 @@ function applyCfg(d){CFG_KEYS.forEach(k=>{if(d[k]!==undefined)st[k]=d[k]});st.de
  st.contacts.forEach(c=>{if(c.type==null)c.type='video'});lastCfgHash=hashOf(cfgOf(st));bewaar0()}
 const bewaar0=bewaar;
 bewaar=function(){bewaar0();if(cloud.hid){clearTimeout(syncTimer);syncTimer=setTimeout(sync,2500)}};
-async function koppel(email,password,code,nieuw){
- if(!cloud.sub||!cloud.region)throw new Error('Vul subdomain en regio in');
- let j;
- if(nieuw){j=await authPost('/signup/email-password',{email,password,options:{displayName:'Tablet Mijn Dag'}});if(!j.session)throw new Error('Account gemaakt, maar het e-mailadres moet eerst bevestigd worden. Klik op de link in de e-mail en koppel daarna opnieuw (zonder vinkje).')}
- else j=await authPost('/signin/email-password',{email,password});
+const rnd=n=>Array.from(crypto.getRandomValues(new Uint8Array(n)),x=>x.toString(16).padStart(2,'0')).join('');
+async function koppel(code){
+ if(!cloud.sub||!cloud.region){cloud.sub=CLOUD_DEFAULT.sub;cloud.region=CLOUD_DEFAULT.region}
+ let j=null;
+ if(cloud.te&&cloud.tp){try{j=await authPost('/signin/email-password',{email:cloud.te,password:cloud.tp})}catch(e){j=null}}
+ if(!j){cloud.te='tablet.'+rnd(6)+'@mijndag-tablet.nl';cloud.tp=rnd(16);saveCloud();
+  j=await authPost('/signup/email-password',{email:cloud.te,password:cloud.tp,options:{displayName:'Tablet'}});
+  if(!j.session)throw new Error('Het tablet-account moet bevestigd worden. Zet in Nhost "Require Verified Emails" uit.')}
  useSession(j.session);
  const d=await gql(`mutation($c:String!){join_household(args:{code:$c,as_role:"tablet"}){id name}}`,{c:code});
- const h=d.join_household[0];if(!h)throw new Error('Onbekende koppelcode');
- cloud.hid=h.id;cloud.hname=h.name;cloud.email=email;cloud.cfgAt=0;saveCloud();
+ const h=d.join_household[0];if(!h)throw new Error('Deze koppelcode klopt niet. Kijk in de beheerpagina bij Instellingen.');
+ cloud.hid=h.id;cloud.hname=h.name;cloud.email='tablet';cloud.cfgAt=0;saveCloud();
  st.events.forEach(e=>e.s=1);st.msgs.forEach(m=>{if(!m.cloud)m.skip=1});bewaar0();
  ev('tablet','Tablet gekoppeld aan online opslag');await sync(true)}
 async function sync(force){
@@ -564,19 +567,16 @@ async function sync(force){
  }catch(e){cloudStatus='Geen verbinding: '+e.message;if(/JWT|token|Niet ingelogd|invalid/i.test(e.message))acc=null}
  finally{cloudBusy=false;if(!$('beheer').hidden&&tab==='demo')beheer('demo')}}
 function cloudBlok(){return `<div class="blok"><h3>Online koppeling (familie op afstand)</h3>
- ${cloud.hid?`<p>Gekoppeld aan <b>${esc(cloud.hname||'gezin')}</b> als ${esc(cloud.email||'tablet')}.<br>Status: ${esc(cloudStatus)}</p><div class="bar"><button class="mini blauw" data-syncnu="1">Nu bijwerken</button><button class="mini rood" data-ontkoppel="1">Ontkoppelen</button></div>`:
- `<p>Koppel de tablet aan de online opslag, zodat de familie op afstand kan meekijken en aanpassen. Maak eerst in de beheerpagina een gezin aan; daar staat de koppelcode.</p>
- <form class="form" id="fCloud"><label>Nhost subdomain<input name="sub" required value="${esc(cloud.sub||'')}"></label><label>Regio<input name="region" required value="${esc(cloud.region||'eu-central-1')}"></label>
- <label>E-mail van de tablet<input name="email" type="email" required autocomplete="username"></label><label>Wachtwoord van de tablet<input name="password" type="password" required autocomplete="current-password"></label>
- <label>Koppelcode<input name="code" required maxlength="8" style="text-transform:uppercase"></label>
- <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="nieuw" style="width:24px;height:24px"> Nieuw account voor de tablet maken</label>
+ ${cloud.hid?`<p>Gekoppeld aan <b>${esc(cloud.hname||'gezin')}</b>.<br>Status: ${esc(cloudStatus)}</p><div class="bar"><button class="mini blauw" data-syncnu="1">Nu bijwerken</button><button class="mini rood" data-ontkoppel="1">Ontkoppelen</button></div>`:
+ `<p>Koppel de tablet aan de online opslag, zodat de familie op afstand kan meekijken en aanpassen. Alleen de koppelcode is nodig. Die staat in de beheerpagina (johnvasten.github.io/mijn-dag/beheer.html) bij Instellingen.</p>
+ <form class="form" id="fCloud"><label>Koppelcode (staat in de beheerpagina bij Instellingen)<input name="code" required maxlength="8" autocomplete="off" autocapitalize="characters" style="text-transform:uppercase;font-size:32px;letter-spacing:4px"></label>
  <button class="mini groen" type="submit">Koppelen</button></form><p class="klein">${esc(cloudStatus)}</p>`}</div>`}
 document.addEventListener('submit',async e=>{if(e.target.id!=='fCloud')return;e.preventDefault();const F=new FormData(e.target);
- cloud.sub=F.get('sub').trim();cloud.region=F.get('region').trim();cloudStatus='Bezig met koppelen…';beheer('demo');
- try{await koppel(F.get('email').trim(),F.get('password'),F.get('code').trim().toUpperCase(),!!F.get('nieuw'));toast('Tablet is gekoppeld')}catch(err){cloud.hid=null;cloudStatus='Koppelen mislukt: '+err.message;saveCloud()}beheer('demo')},true);
+ cloudStatus='Bezig met koppelen…';beheer('demo');
+ try{await koppel(F.get('code').trim().toUpperCase());toast('Tablet is gekoppeld')}catch(err){cloud.hid=null;cloudStatus='Koppelen mislukt: '+err.message;saveCloud()}beheer('demo')},true);
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
  if(b.dataset.syncnu){cloudStatus='Bijwerken…';sync(true);beheer('demo')}
- if(b.dataset.ontkoppel){ev('tablet','Tablet ontkoppeld van online opslag');cloud={sub:cloud.sub,region:cloud.region};saveCloud();acc=null;cloudStatus='Niet gekoppeld';beheer('demo')}});
+ if(b.dataset.ontkoppel){ev('tablet','Tablet ontkoppeld van online opslag');cloud={sub:cloud.sub,region:cloud.region,te:cloud.te,tp:cloud.tp};saveCloud();acc=null;cloudStatus='Niet gekoppeld';beheer('demo')}});
 lastCfgHash=cloud.hid?(cloud.lastHash||''):'';
 setInterval(()=>{cloud.lastHash=lastCfgHash;sync()},30000);
 if(cloud.hid)setTimeout(()=>sync(true),2000);
