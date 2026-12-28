@@ -145,7 +145,8 @@ body.nacht #app{filter:brightness(.72)}
 </style>
 <div id="nacht" hidden><div><div id="nTijd"></div><div id="nZin"></div><p>Tik op het scherm om uw dag te zien</p></div></div>
 <div id="toast" hidden></div>
-<style>@media (max-height:900px){body #tijd{font-size:clamp(56px,9vh,80px)}body #zin{font-size:clamp(26px,4.4vh,38px)}body #datum{font-size:22px}body #klok{padding:2px 4px 8px}.kop{margin-bottom:6px}.kop b{font-size:28px}.kol .av{--s:48px}.taak{padding:6px 10px;margin-top:6px;grid-template-columns:44px 1fr auto}.taak svg{width:40px;height:40px}.taak .t{font-size:24px}.taak .x{font-size:20px}.gedaan{min-height:58px;font-size:22px}#samen{padding:6px 12px}#samen h2{font-size:19px;margin:0}#berichten{padding:10px 12px;gap:8px}.btxt{font-size:23px}.bmeta{font-size:17px}.bk{gap:12px}.bk .av{--s:48px}.antw{gap:8px}.antw button{min-height:52px;font-size:19px;padding:0 16px}.tegel{padding:6px;gap:2px;font-size:19px}.tegel .av{--s:58px}#onder{gap:12px}#praat{font-size:24px;min-width:170px}#praat svg{width:40px;height:40px}}</style>
+<style>.aknop{display:flex;gap:18px;justify-content:center;flex-wrap:wrap}
+@media (max-height:900px){#aVak{width:min(100%,1180px);gap:12px}#aVak .keus{grid-template-columns:repeat(3,1fr)!important;gap:12px}#aVak .keus button{min-height:74px!important;font-size:23px!important}#aVak .groot{font-size:38px}#aVak .knop{min-height:76px;font-size:26px}.laag{padding:14px}body #tijd{font-size:clamp(56px,9vh,80px)}body #zin{font-size:clamp(26px,4.4vh,38px)}body #datum{font-size:22px}body #klok{padding:2px 4px 8px}.kop{margin-bottom:6px}.kop b{font-size:28px}.kol .av{--s:48px}.taak{padding:6px 10px;margin-top:6px;grid-template-columns:44px 1fr auto}.taak svg{width:40px;height:40px}.taak .t{font-size:24px}.taak .x{font-size:20px}.gedaan{min-height:58px;font-size:22px}#samen{padding:6px 12px}#samen h2{font-size:19px;margin:0}#berichten{padding:10px 12px;gap:8px}.btxt{font-size:23px}.bmeta{font-size:17px}.bk{gap:12px}.bk .av{--s:48px}.antw{gap:8px}.antw button{min-height:52px;font-size:19px;padding:0 16px}.tegel{padding:6px;gap:2px;font-size:19px}.tegel .av{--s:58px}#onder{gap:12px}#praat{font-size:24px;min-width:170px}#praat svg{width:40px;height:40px}}</style>
 
 <script>
 {
@@ -290,7 +291,7 @@ function vragen(antw){const p=spreker,ander=actief().find(x=>x!==p);
  if(ander)V.push(['pil2',`Heeft ${st.people[ander].name} de pillen al gehad?`]);
  $('aVak').innerHTML=`${pAv(p,110)}${antw?`<p class="groot" style="font-weight:400">${esc(antw)}</p>`:`<p class="groot">Wat wilt u weten, ${esc(st.people[p].name)}?</p>`}
   <div class="keus" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));width:100%">${V.map(([k,t])=>`<button class="grijs" style="font-size:26px;min-height:84px" data-v="${k}">${esc(t)}</button>`).join('')}</div>
-  <button class="knop rood" data-v="hulp">Ik heb hulp nodig</button><button class="knop grijs" data-sluit="assistent">Terug</button>`;
+  <div class="aknop"><button class="knop rood" data-v="hulp">Ik heb hulp nodig</button><button class="knop grijs" data-sluit="assistent">Terug</button></div>`;
  $('assistent').hidden=false;if(!antw)zeg(`Wat wilt u weten, ${st.people[p].name}?`)}
 function pilAntw(p,zelf){const pl=takenVan(p).filter(t=>t.kind==='pil'),n=nuMin();if(!pl.length)return zelf?'Er staan vandaag geen pillen voor u in de agenda.':`Er staan vandaag geen pillen voor ${naam(p)} in de agenda.`;
  const open=pl.filter(t=>!isGedaan(t)&&min(t.time)<=n&&min(t.time)>=n-60),oud=pl.filter(t=>!isGedaan(t)&&min(t.time)<n-60),gehad=pl.filter(isGedaan),straks=pl.filter(t=>!isGedaan(t)&&min(t.time)>n);
