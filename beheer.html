@@ -210,8 +210,8 @@ document.addEventListener('submit',async e=>{e.preventDefault();const f=e.target
   if(act==='nieuw'){j=await authPost('/signup/email-password',{email,password:pw,options:{displayName:F.get('name')||email.split('@')[0]}});if(!j.session)return loginScherm('Account aangemaakt. Bevestig eerst je e-mailadres via de link in je mailbox, en log daarna in.')}
   else j=await authPost('/signin/email-password',{email,password:pw});
   useSession(j.session);if(F.get('name'))S.name=F.get('name');save();return teken()}
- if(f.id==='fNieuw'){const d=await gql(`mutation($n:String!){create_household(args:{name:$n}){id name}}`,{n:F.get('name')});house=d.create_household[0];tab='instellingen';return teken()}
- if(f.id==='fJoin'){const d=await gql(`mutation($c:String!){join_household(args:{code:$c,as_role:"beheerder"}){id name}}`,{c:F.get('code').trim().toUpperCase()});house=d.join_household[0];return teken()}
+ if(f.id==='fNieuw'){const d=await gql(`mutation($n:String!){create_household(args:{name:$n}){id name}}`,{n:F.get('name')});house=d.create_household[0];if(!house){const q=await gql(`query{households(order_by:{created_at:desc},limit:1){id name}}`);house=q.households[0]}tab='instellingen';return teken()}
+ if(f.id==='fJoin'){const d=await gql(`mutation($c:String!){join_household(args:{code:$c,as_role:"beheerder"}){id name}}`,{c:F.get('code').trim().toUpperCase()});house=d.join_household[0];if(!house){const q=await gql(`query{households(order_by:{created_at:desc},limit:1){id name}}`);house=q.households[0]}return teken()}
  if(f.id==='fTaak'){const o={who:F.get('who'),time:F.get('time'),kind:F.get('kind'),text:F.get('text').trim(),rep:F.get('rep'),date:F.get('rep')==='eenmalig'?F.get('date'):undefined};const id=cache.edit;
   await wijzig(c=>{if(id){const t=c.tasks.find(x=>x.id===id);if(t)Object.assign(t,o)}else c.tasks.push({id:uid(),...o})},`Taak ${id?'gewijzigd':'toegevoegd'}: ${o.time} ${o.text}`,o.who);cache.edit=null;return teken()}
  if(f.id==='fCon'){const ph=await foto(F.get('photo'));const id=cache.editc;const o={name:F.get('name').trim(),rel:F.get('rel').trim(),tel:nummer(F.get('tel')),type:F.get('type'),for:F.get('for')};

@@ -514,7 +514,9 @@ async function koppel(code){
   if(!j.session)throw new Error('Het tablet-account moet bevestigd worden. Zet in Nhost "Require Verified Emails" uit.')}
  useSession(j.session);
  const d=await gql(`mutation($c:String!){join_household(args:{code:$c,as_role:"tablet"}){id name}}`,{c:code});
- const h=d.join_household[0];if(!h)throw new Error('Deze koppelcode klopt niet. Kijk in de beheerpagina bij Instellingen.');
+ let h=d.join_household[0];
+ if(!h){const q=await gql(`query{households(limit:1){id name}}`);h=q.households[0]}
+ if(!h)throw new Error('Deze koppelcode klopt niet. Kijk in de beheerpagina bij Instellingen.');
  cloud.hid=h.id;cloud.hname=h.name;cloud.email='tablet';cloud.cfgAt=0;saveCloud();
  st.events.forEach(e=>e.s=1);st.msgs.forEach(m=>{if(!m.cloud)m.skip=1});bewaar0();
  ev('tablet','Tablet gekoppeld aan online opslag');await sync(true)}
