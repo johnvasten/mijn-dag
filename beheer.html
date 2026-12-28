@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mijn Dag – beheer voor familie</title>
+<meta name="theme-color" content="#1d5fd0">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f6fa,#0b1322);--card:light-dark(#fff,#15233a);--ink:light-dark(#0f2340,#eef3fb);--soft:light-dark(#4a5d78,#a9b8cf);--line:light-dark(#d5deeb,#2a3d5c);--p1:#1d5fd0;--p2:#c9580a;--samen:#6a55b8;--ok:#13803a;--warn:#b3261e;--wa:#1f8f4e}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+header{background:var(--p1);color:#fff;padding:14px 16px 0;position:sticky;top:0;z-index:5}
+header h1{margin:0;font-size:22px}
+header .sub{font-size:14px;opacity:.85}
+nav{display:flex;gap:4px;overflow-x:auto;margin-top:10px}
+nav button{flex:none;background:transparent;color:#fff;border:0;border-bottom:4px solid transparent;padding:10px 12px;font:inherit;font-weight:700;opacity:.8;min-height:44px}
+nav button[aria-pressed=true]{border-color:#fff;opacity:1}
+main{max-width:860px;margin:0 auto;padding:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:14px}
+h2{font-size:20px;margin:0 0 10px}
+h3{font-size:17px;margin:14px 0 6px}
+label{display:grid;gap:4px;font-weight:600;font-size:15px}
+input,select,textarea{font:inherit;font-size:16px;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);width:100%}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:10px;align-items:end}
+button{font:inherit;font-weight:700;border:0;border-radius:10px;padding:10px 16px;min-height:44px;cursor:pointer;background:var(--p1);color:#fff}
+button.sec{background:transparent;color:var(--ink);border:1px solid var(--line)}
+button.rood{background:var(--warn)}button.groen{background:var(--ok)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--p1);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.row:first-of-type{border-top:0}
+.row .grow{flex:1 1 200px}
+.tag{display:inline-block;padding:1px 9px;border-radius:99px;color:#fff;font-size:13px;font-weight:700;background:var(--c,var(--soft))}
+.av{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:700;background:var(--c,var(--soft));overflow:hidden;flex:none}
+.av img{width:100%;height:100%;object-fit:cover}
+.klein{font-size:14px;color:var(--soft)}
+.ok{color:var(--ok);font-weight:700}.warn{color:var(--warn);font-weight:700}
+.big{font-size:28px;font-weight:800;letter-spacing:.08em}
+.bar{display:flex;flex-wrap:wrap;gap:8px}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ok);color:#fff;padding:12px 20px;border-radius:12px;font-weight:700;z-index:20;max-width:90vw}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<header><h1>Mijn Dag – beheer</h1><div class="sub" id="hsub">Voor de familie</div><nav id="nav" hidden></nav></header>
+<main id="main"><div class="card">Laden…</div></main>
+<div id="toast" hidden></div>
+<script>
+{
+const NHOST={sub:'bwxhahkbjtlfynbkhlcd',region:'eu-central-1'};
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad=n=>String(n).padStart(2,'0');
+const dag=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const hm=d=>`${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const wanneer=ts=>{const d=new Date(ts);return(dag(d)===dag(new Date())?'vandaag ':`${d.getDate()}-${d.getMonth()+1} `)+hm(d)};
+const uid=()=>Math.random().toString(36).slice(2,9);
+const SOORT={pil:'Medicatie',eten:'Eten',drinken:'Drinken',kleding:'Aankleden',wassen:'Wassen',afspraak:'Afspraak',bezoek:'Bezoek'};
+const KLEUR={p1:'var(--p1)',p2:'var(--p2)',samen:'var(--samen)'};
+const CK=['#7b3fa0','#0f7c7c','#b0306a','#4d6b1f','#8a5a12','#2f5f8f'];
+let S={};try{S=JSON.parse(localStorage.getItem('mijndag-beheer'))||{}}catch(e){}
+if(!S.sub&&NHOST.sub.indexOf('__')<0){S.sub=NHOST.sub;S.region=NHOST.region}
+const save=()=>{try{localStorage.setItem('mijndag-beheer',JSON.stringify(S))}catch(e){}};
+let acc=null,accExp=0,tab='vandaag',cfg=null,cfgAt=null,house=null,me=null,cache={};
+let tt;const toast=t=>{const e=$('toast');e.textContent=t;e.hidden=false;clearTimeout(tt);tt=setTimeout(()=>e.hidden=true,3000)};
+const authUrl=()=>`https://${S.sub}.auth.${S.region}.nhost.run/v1`;
+const gqlUrl=()=>`https://${S.sub}.graphql.${S.region}.nhost.run/v1`;
+async function authPost(p,b){const r=await fetch(authUrl()+p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.message||j.error||('Fout '+r.status));return j}
+function useSession(s){acc=s.accessToken;accExp=Date.now()+((s.accessTokenExpiresIn||900)-60)*1000;S.rt=s.refreshToken;if(s.user){S.uid=s.user.id;S.email=s.user.email;S.name=s.user.displayName||S.name}save()}
+async function token(){if(acc&&Date.now()<accExp)return acc;if(!S.rt)throw new Error('login');try{useSession(await authPost('/token',{refreshToken:S.rt}))}catch(e){S.rt=null;save();throw new Error('login')}return acc}
+async function gql(q,v){const t=await token();const r=await fetch(gqlUrl(),{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+t},body:JSON.stringify({query:q,variables:v})});const j=await r.json();if(j.errors)throw new Error(j.errors[0].message);return j.data}
+const leegCfg=()=>({v:1,mode:2,single:'p1',pin:'1234',pin2:'123456',demo:false,people:{p1:{name:'Persoon 1',photo:null,paused:false,archived:false},p2:{name:'Persoon 2',photo:null,paused:false,archived:false}},tasks:[],contacts:[]});
+const actief=()=>cfg.mode===1?[cfg.single]:['p1','p2'].filter(p=>!cfg.people[p]?.paused);
+const pnaam=p=>p==='samen'?'Samen':(cfg.people[p]?.name||p);
+const av=(o,c)=>`<span class="av" style="--c:${c}">${o?.photo?`<img alt="" src="${esc(o.photo)}">`:esc((o?.name||'?').slice(0,1).toUpperCase())}</span>`;
+const wieOpties=sel=>[...actief().map(p=>[p,pnaam(p)]),...(cfg.mode===2?[['samen','Samen']]:[])].map(([v,l])=>`<option value="${v}"${v===sel?' selected':''}>${esc(l)}</option>`).join('');
+
+/* ---------- gegevens ---------- */
+async function laadCfg(){const d=await gql(`query($h:uuid!){household_config_by_pk(household_id:$h){data updated_at}}`,{h:house.id});const c=d.household_config_by_pk;cfg=c&&c.data&&c.data.tasks?c.data:null;cfgAt=c?.updated_at;return cfg}
+async function wijzig(fn,omschrijving,who){await laadCfg();const nieuw=JSON.parse(JSON.stringify(cfg||leegCfg()));fn(nieuw);nieuw.demo=false;
+ const u=await gql(`mutation($h:uuid!,$d:jsonb!){update_household_config_by_pk(pk_columns:{household_id:$h},_set:{data:$d}){updated_at}}`,{h:house.id,d:nieuw});
+ cfg=nieuw;cfgAt=u.update_household_config_by_pk.updated_at;
+ if(omschrijving)await gql(`mutation($o:events_insert_input!){insert_events_one(object:$o){id}}`,{o:{household_id:house.id,kind:'beheer',text:`${omschrijving} (door ${S.name||S.email})`,who:who||'',source:'beheer'}}).catch(()=>{});
+ toast('Opgeslagen – de tablet neemt het binnen een halve minuut over')}
+function foto(file){return new Promise(res=>{if(!file||!file.size)return res(null);const r=new FileReader();r.onload=()=>{const im=new Image();im.onload=()=>{const c=document.createElement('canvas'),s=240,k=Math.max(s/im.width,s/im.height);c.width=c.height=s;c.getContext('2d').drawImage(im,(s-im.width*k)/2,(s-im.height*k)/2,im.width*k,im.height*k);res(c.toDataURL('image/jpeg',.8))};im.onerror=()=>res(null);im.src=r.result};r.readAsDataURL(file)})}
+function nummer(x){x=String(x||'').replace(/[^\d+]/g,'');if(x.startsWith('00'))x='+'+x.slice(2);if(x.startsWith('0'))x='+31'+x.slice(1);return x}
+
+/* ---------- schermen ---------- */
+function scherm(html){$('main').innerHTML=html}
+function nav(){const T=[['vandaag','Vandaag'],['taken','Taken'],['familie','Familie'],['berichten','Berichten'],['logboek','Logboek'],['instellingen','Instellingen']];
+ $('nav').hidden=false;$('nav').innerHTML=T.map(([k,l])=>`<button data-tab="${k}" aria-pressed="${k===tab}">${l}</button>`).join('')}
+function loginScherm(fout){$('nav').hidden=true;$('hsub').textContent='Inloggen';
+ scherm(`<div class="card"><h2>Inloggen</h2><form id="fLogin" class="grid" style="grid-template-columns:1fr">
+ ${S.sub?'':`<label>Nhost subdomain<input name="sub" required></label><label>Regio<input name="region" value="eu-central-1" required></label>`}
+ <label>E-mail<input name="email" type="email" required autocomplete="username" value="${esc(S.email||'')}"></label>
+ <label>Wachtwoord<input name="password" type="password" required autocomplete="current-password" minlength="9"></label>
+ <label>Je naam (alleen bij een nieuw account)<input name="name" maxlength="30" placeholder="bijv. John"></label>
+ <div class="bar"><button type="submit" name="act" value="in">Inloggen</button><button class="sec" type="submit" name="act" value="nieuw">Nieuw account maken</button></div>
+ ${fout?`<p class="warn">${esc(fout)}</p>`:''}<p class="klein">Elke broer of zus maakt een eigen account. Wachtwoord minimaal 9 tekens.</p></form></div>`)}
+function gezinScherm(fout){$('nav').hidden=true;
+ scherm(`<div class="card"><h2>Welkom${S.name?', '+esc(S.name):''}</h2><p>Maak een nieuw gezin aan, of sluit aan bij een bestaand gezin met de koppelcode die een broer of zus je geeft.</p>
+ <h3>Nieuw gezin</h3><form id="fNieuw" class="grid"><label>Naam<input name="name" placeholder="bijv. Pa en ma" required maxlength="40"></label><button type="submit">Gezin aanmaken</button></form>
+ <h3>Aansluiten met koppelcode</h3><form id="fJoin" class="grid"><label>Koppelcode<input name="code" required maxlength="8" style="text-transform:uppercase"></label><button type="submit">Aansluiten</button></form>
+ ${fout?`<p class="warn">${esc(fout)}</p>`:''}<p><button class="sec" data-uit="1">Uitloggen</button></p></div>`)}
+
+async function vandaagScherm(){
+ const d=dag(new Date()),since=new Date(Date.now()-7*864e5).toISOString();
+ const r=await gql(`query($h:uuid!,$d:date!,$s:timestamptz!){tablet_status_by_pk(household_id:$h){last_seen last_touch battery plugged kiosk_locked app_version}
+  task_done(where:{household_id:{_eq:$h},day:{_eq:$d}}){task_id by_who done_at}
+  events(where:{household_id:{_eq:$h},kind:{_eq:"melding"},at:{_gt:$s}},order_by:{at:desc},limit:30){at text who}}`,{h:house.id,d,s:since});
+ const ts=r.tablet_status_by_pk,done=Object.fromEntries(r.task_done.map(x=>[x.task_id,x]));
+ const n=new Date(),nm=n.getHours()*60+n.getMinutes(),min=t=>+t.slice(0,2)*60+ +t.slice(3,5);
+ const online=ts&&Date.now()-Date.parse(ts.last_seen)<3*60000;
+ const taken=p=>cfg.tasks.filter(t=>!t.archived&&(t.rep==='dag'||t.date===d)&&(t.who===p||(cfg.mode===1&&t.who==='samen'))).sort((a,b)=>min(a.time)-min(b.time));
+ const kol=[...actief(),...(cfg.mode===2?['samen']:[])];
+ return `<div class="card"><h2>Tablet</h2>${ts?`<p><b class="${online?'ok':'warn'}">${online?'Online':'Niet bereikbaar'}</b> · laatst gezien ${wanneer(ts.last_seen)}${ts.last_touch?` · laatst aangeraakt ${wanneer(ts.last_touch)}`:''}<br>
+  ${ts.battery!=null?`Batterij ${ts.battery}%${ts.plugged?' (laadt)':' <span class="warn">niet aan de lader</span>'}`:'Batterij onbekend'}${ts.kiosk_locked===false?' · <span class="warn">kioskmodus ontgrendeld</span>':''}</p>`:'<p class="warn">De tablet is nog niet gekoppeld. Ga op de tablet naar beheer (5× op de klok) → Instellen &amp; koppelen.</p>'}</div>
+ ${kol.map(p=>`<div class="card"><h2><span class="tag" style="--c:${KLEUR[p]}">${esc(pnaam(p))}</span> vandaag</h2>${taken(p).map(t=>{const x=done[t.id];const laat=!x&&min(t.time)<nm-30;
+  return `<div class="row"><b>${esc(t.time)}</b><span class="grow">${esc(t.text)}</span>${x?`<span class="ok">✓ ${hm(new Date(x.done_at))}</span>`:laat?'<span class="warn">niet afgevinkt</span>':min(t.time)<=nm?'<span class="klein">nu aan de beurt</span>':'<span class="klein">later</span>'}</div>`}).join('')||'<p class="klein">Geen taken vandaag.</p>'}</div>`).join('')}
+ <div class="card"><h2>Meldingen (7 dagen)</h2>${r.events.map(e=>`<div class="row"><b>${wanneer(e.at)}</b><span class="grow">${esc(e.text)}</span></div>`).join('')||'<p class="klein">Geen meldingen. Alles rustig.</p>'}</div>`}
+
+function takenScherm(){const t=cache.edit?cfg.tasks.find(x=>x.id===cache.edit):null;const min=s=>+s.slice(0,2)*60+ +s.slice(3,5);
+ return `<div class="card"><h2>${t?'Taak wijzigen':'Nieuwe taak'}</h2><form id="fTaak" class="grid">
+ <label>Voor wie<select name="who">${wieOpties(t?.who)}</select></label><label>Tijd<input name="time" type="time" required value="${esc(t?.time||'09:00')}"></label>
+ <label>Soort<select name="kind">${Object.entries(SOORT).map(([k,l])=>`<option value="${k}"${k===t?.kind?' selected':''}>${l}</option>`).join('')}</select></label>
+ <label style="grid-column:1/-1">Tekst op de tablet<input name="text" required maxlength="40" value="${esc(t?.text||'')}" placeholder="bijv. Pillen innemen (ochtend)"></label>
+ <label>Herhalen<select name="rep"><option value="dag">Elke dag</option><option value="eenmalig"${t?.rep==='eenmalig'?' selected':''}>Eén keer</option></select></label>
+ <label>Datum (bij één keer)<input name="date" type="date" value="${esc(t?.date||dag(new Date()))}"></label>
+ <div class="bar"><button class="groen" type="submit">${t?'Bewaren':'Toevoegen'}</button>${t?'<button type="button" class="sec" data-annuleer="1">Annuleren</button>':''}</div></form></div>
+ <div class="card"><h2>Alle taken</h2>${cfg.tasks.filter(x=>!x.archived).sort((a,b)=>min(a.time)-min(b.time)).map(x=>`<div class="row"><span class="tag" style="--c:${KLEUR[x.who]}">${esc(pnaam(x.who))}</span><b>${esc(x.time)}</b><span class="grow">${esc(x.text)} <span class="klein">· ${SOORT[x.kind]||''} · ${x.rep==='dag'?'elke dag':esc(x.date)}</span></span><button class="sec" data-wijzig="${x.id}">Wijzig</button><button class="rood" data-wistaak="${x.id}">Verwijder</button></div>`).join('')||'<p class="klein">Nog geen taken.</p>'}</div>`}
+
+function familieScherm(){const c=cache.editc?cfg.contacts.find(x=>x.id===cache.editc):null;
+ return `<div class="card"><h2>${c?'Familielid wijzigen':'Familielid toevoegen'}</h2><form id="fCon" class="grid">
+ <label>Naam<input name="name" required maxlength="20" value="${esc(c?.name||'')}"></label><label>Relatie<input name="rel" maxlength="20" value="${esc(c?.rel||'')}" placeholder="bijv. zoon"></label>
+ <label>WhatsApp-nummer<input name="tel" type="tel" required value="${esc(c?.tel||'')}" placeholder="06 12345678"></label>
+ <label>Soort gesprek<select name="type"><option value="video">Videogesprek</option><option value="bellen"${c?.type==='bellen'?' selected':''}>Alleen bellen</option></select></label>
+ <label>Voor wie<select name="for">${wieOpties(c?.for||'samen')}</select></label><label>Foto<input name="photo" type="file" accept="image/*"></label>
+ <div class="bar"><button class="groen" type="submit">${c?'Bewaren':'Toevoegen'}</button>${c?'<button type="button" class="sec" data-annuleerc="1">Annuleren</button>':''}</div></form>
+ <p class="klein">Maximaal 6 gezichten op de tablet. Eén tik op een gezicht start een WhatsApp-gesprek.</p></div>
+ <div class="card"><h2>Familie op de tablet</h2>${cfg.contacts.map((x,i)=>`<div class="row">${av(x,CK[i%6])}<span class="grow"><b>${esc(x.name)}</b> ${esc(x.rel||'')}<br><span class="klein">WhatsApp ${x.type==='bellen'?'bellen':'video'} · ${esc(x.tel||'geen nummer')} · ${x.for==='samen'?'gedeeld':esc(pnaam(x.for))}</span></span><button class="sec" data-wijzigc="${x.id}">Wijzig</button><button class="rood" data-wiscon="${x.id}">Verwijder</button></div>`).join('')||'<p class="klein">Nog geen familieleden.</p>'}</div>`}
+
+async function berichtenScherm(){const r=await gql(`query($h:uuid!){messages(where:{household_id:{_eq:$h}},order_by:{created_at:desc},limit:40){id from_name to_who text created_at read_at reply replied_at}}`,{h:house.id});
+ const mijn=cfg.contacts.find(c=>c.id===S.contact);
+ return `<div class="card"><h2>Bericht naar de tablet</h2><form id="fBer" class="grid">
+ <label>Wie ben jij op de tablet?<select name="as"><option value="">${esc(S.name||'Familie')} (geen foto)</option>${cfg.contacts.map(c=>`<option value="${c.id}"${c.id===S.contact?' selected':''}>${esc(c.name)}</option>`).join('')}</select></label>
+ <label>Voor<select name="to">${wieOpties('samen')}</select></label>
+ <label style="grid-column:1/-1">Bericht (kort en duidelijk)<input name="text" required maxlength="160" placeholder="bijv. Ik kom morgen om 11 uur langs."></label>
+ <button class="groen" type="submit">Versturen</button></form><p class="klein">Het bericht verschijnt groot op de tablet en wordt voorgelezen. Je ziet hieronder of het gelezen of beantwoord is.</p></div>
+ <div class="card"><h2>Verstuurd</h2>${r.messages.map(m=>`<div class="row"><b>${wanneer(m.created_at)}</b><span class="grow">${esc(m.from_name||'')} → ${esc(pnaam(m.to_who))}: ${esc(m.text)}<br><span class="klein">${m.reply?`<span class="ok">Antwoord: "${esc(m.reply)}"</span> (${wanneer(m.replied_at)})`:m.read_at?`<span class="ok">gelezen</span> ${wanneer(m.read_at)}`:'nog niet gelezen'}</span></span></div>`).join('')||'<p class="klein">Nog geen berichten.</p>'}</div>`}
+
+async function logboekScherm(){const since=new Date(Date.now()-(cache.dagen||7)*864e5).toISOString();
+ const w={household_id:{_eq:house.id},at:{_gt:since}};if(cache.soort)w.kind={_eq:cache.soort};
+ const r=await gql(`query($w:events_bool_exp!){events(where:$w,order_by:{at:desc},limit:400){at kind text who contact_id}}`,{w});
+ const S2={'':'Alles',bellen:'Bellen',bericht:'Berichten',taak:'Taken',assistent:'Assistent',melding:'Meldingen',tablet:'Tablet',beheer:'Wijzigingen'};
+ const cn=id=>cfg.contacts.find(c=>c.id===id)?.name||'';
+ const week=cfg.contacts.map(c=>{const es=r.events.filter(e=>e.contact_id===c.id&&e.kind==='bellen');return{c,n:es.length,last:es[0]?.at}});
+ let dk='',rows='';for(const e of r.events){const k=dag(new Date(e.at));if(k!==dk){dk=k;rows+=`<h3>${k===dag(new Date())?'Vandaag':new Date(e.at).toLocaleDateString('nl-NL',{weekday:'long',day:'numeric',month:'long'})}</h3>`}
+  rows+=`<div class="row"><b>${hm(new Date(e.at))}</b><span class="tag" style="--c:${e.kind==='melding'?'var(--warn)':e.kind==='bellen'?'var(--wa)':'var(--soft)'}">${esc(S2[e.kind]||e.kind)}</span><span class="grow">${e.who?`<b>${esc(pnaam(e.who))}</b> · `:''}${esc(e.text)}${e.contact_id&&cn(e.contact_id)?' · '+esc(cn(e.contact_id)):''}</span></div>`}
+ return `<div class="card"><h2>Contact via de tablet (${cache.dagen||7} dagen)</h2>${week.map((x,i)=>`<div class="row">${av(x.c,CK[i%6])}<span class="grow"><b>${esc(x.c.name)}</b> · ${x.n} keer gebeld vanaf de tablet<br><span class="klein">laatst: ${x.last?wanneer(x.last):'niet in deze periode'}</span></span></div>`).join('')||'<p class="klein">Nog geen familieleden.</p>'}</div>
+ <div class="card"><h2>Logboek</h2><div class="grid"><label>Soort<select id="lSoort">${Object.entries(S2).map(([k,l])=>`<option value="${k}"${(cache.soort||'')===k?' selected':''}>${l}</option>`).join('')}</select></label><label>Periode<select id="lDagen">${[1,7,30,90].map(n=>`<option value="${n}"${(cache.dagen||7)===n?' selected':''}>${n===1?'Vandaag':n+' dagen'}</option>`).join('')}</select></label></div>
+ <p class="klein">Alleen wanneer en met wie, nooit de inhoud van gesprekken. Wordt na 90 dagen gewist.</p>${rows||'<p class="klein">Geen gebeurtenissen.</p>'}</div>`}
+
+async function instellingenScherm(){const r=await gql(`query($h:uuid!){households_by_pk(id:$h){name invite_code members{user_id role display_name created_at}}}`,{h:house.id});const h=r.households_by_pk;
+ const ps=cfg.mode===2?['p1','p2']:[cfg.single];
+ return `<div class="card"><h2>Koppelcode</h2><p class="big">${esc(h.invite_code)}</p><p class="klein">Geef deze code aan je broers en zussen, en vul hem in op de tablet. Wie de code heeft, kan meekijken: deel hem dus niet buiten de familie.</p><button class="sec" data-nieuwecode="1">Nieuwe code maken</button></div>
+ <div class="card"><h2>Personen</h2><form id="fMode" class="grid"><label>Aantal personen<select name="mode"><option value="2">2 personen</option><option value="1"${cfg.mode===1?' selected':''}>1 persoon</option></select></label>
+ <label>Bij 1 persoon: wie blijft<select name="single">${['p1','p2'].map(p=>`<option value="${p}"${cfg.single===p?' selected':''}>${esc(cfg.people[p]?.name||p)}</option>`).join('')}</select></label><button type="submit">Bewaren</button></form>
+ ${ps.map(p=>{const pe=cfg.people[p]||{};return `<form class="grid" data-persoon="${p}" style="margin-top:14px"><label>Naam<input name="name" required maxlength="20" value="${esc(pe.name||'')}"></label><label>Foto<input name="photo" type="file" accept="image/*"></label>
+  <label style="display:flex;gap:8px;align-items:center;font-weight:400"><input type="checkbox" name="paused" style="width:22px;height:22px"${pe.paused?' checked':''}> Tijdelijk pauzeren</label><button type="submit">Bewaren</button></form>`}).join('')}</div>
+ <div class="card"><h2>Codes op de tablet</h2><form id="fPins" class="grid"><label>Code 1 (beheer, 4 cijfers)<input name="pin" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="ongewijzigd"></label><label>Code 2 (ontgrendelen, 6 cijfers)<input name="pin2" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="ongewijzigd"></label><button type="submit">Bewaren</button></form><p class="klein">Code 2 moet gelijk zijn aan de Kiosk-PIN van Fully.</p></div>
+ <div class="card"><h2>Wie kan meekijken</h2>${h.members.map(m=>`<div class="row"><span class="grow"><b>${esc(m.display_name||(m.user_id===S.uid?(S.name||S.email):'Familielid'))}</b> ${m.role==='tablet'?'<span class="tag">tablet</span>':''}${m.user_id===S.uid?' (jij)':''}<br><span class="klein">sinds ${wanneer(m.created_at)}</span></span>${m.user_id!==S.uid?`<button class="rood" data-verwijderlid="${m.user_id}">Verwijderen</button>`:''}</div>`).join('')}</div>
+ <div class="card"><h2>Account</h2><p>Ingelogd als ${esc(S.email||'')}</p><button class="sec" data-uit="1">Uitloggen</button></div>`}
+
+async function teken(){try{
+  if(!S.sub){loginScherm();return}
+  if(!S.rt)return loginScherm();
+  await token();
+  if(!house){const d=await gql(`query($u:uuid!){household_members(where:{user_id:{_eq:$u},role:{_eq:"beheerder"}}){household{id name}}}`,{u:S.uid});house=d.household_members[0]?.household||null;
+   if(!house)return gezinScherm();
+   await gql(`mutation($h:uuid!,$u:uuid!,$n:String){update_household_members(where:{household_id:{_eq:$h},user_id:{_eq:$u}},_set:{display_name:$n}){affected_rows}}`,{h:house.id,u:S.uid,n:S.name||S.email}).catch(()=>{})}
+  $('hsub').textContent=house.name;nav();
+  await laadCfg();
+  if(!cfg){scherm(`<div class="card"><h2>Nog geen gegevens</h2><p>Koppel eerst de tablet: tik op de tablet 5 keer op de klok, vul code 1 in, ga naar <b>Instellen &amp; koppelen</b> en vul de koppelcode in. De gegevens van de tablet komen dan hier.</p><p>Of begin hier met een lege lijst.</p><button data-leeg="1">Leeg beginnen</button></div>`+await instellingenScherm().catch(()=>''));return}
+  const f={vandaag:vandaagScherm,taken:takenScherm,familie:familieScherm,berichten:berichtenScherm,logboek:logboekScherm,instellingen:instellingenScherm}[tab];
+  scherm(await f());
+ }catch(e){if(e.message==='login')return loginScherm('Log opnieuw in.');scherm(`<div class="card"><h2>Er ging iets mis</h2><p class="warn">${esc(e.message)}</p><button data-opnieuw="1">Opnieuw proberen</button></div>`)}}
+
+/* ---------- acties ---------- */
+document.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;const D=b.dataset;
+ try{
+ if(D.tab){tab=D.tab;cache.edit=cache.editc=null;return teken()}
+ if(D.opnieuw)return teken();
+ if(D.uit){S={sub:S.sub,region:S.region,email:S.email};save();acc=null;house=null;cfg=null;return teken()}
+ if(D.leeg){await wijzig(c=>Object.assign(c,leegCfg()),'Lege lijst aangemaakt');tab='instellingen';return teken()}
+ if(D.wijzig){cache.edit=D.wijzig;return teken()}
+ if(D.annuleer){cache.edit=null;return teken()}
+ if(D.wistaak){const t=cfg.tasks.find(x=>x.id===D.wistaak);if(!confirmVraag(b,'Zeker verwijderen?'))return;await wijzig(c=>c.tasks=c.tasks.filter(x=>x.id!==D.wistaak),`Taak verwijderd: ${t?.time} ${t?.text}`,t?.who);return teken()}
+ if(D.wijzigc){cache.editc=D.wijzigc;return teken()}
+ if(D.annuleerc){cache.editc=null;return teken()}
+ if(D.wiscon){const c0=cfg.contacts.find(x=>x.id===D.wiscon);if(!confirmVraag(b,'Zeker verwijderen?'))return;await wijzig(c=>c.contacts=c.contacts.filter(x=>x.id!==D.wiscon),`Familielid verwijderd: ${c0?.name}`);return teken()}
+ if(D.nieuwecode){if(!confirmVraag(b,'Oude code vervalt. Doorgaan?'))return;await gql(`mutation($h:uuid!){new_invite_code(args:{household:$h}){invite_code}}`,{h:house.id});return teken()}
+ if(D.verwijderlid){if(!confirmVraag(b,'Toegang intrekken?'))return;await gql(`mutation($h:uuid!,$u:uuid!){delete_household_members_by_pk(household_id:$h,user_id:$u){user_id}}`,{h:house.id,u:D.verwijderlid});toast('Toegang ingetrokken');return teken()}
+ }catch(err){toast('Mislukt: '+err.message)}});
+function confirmVraag(b,t){if(b.dataset.zeker)return true;b.dataset.zeker='1';const o=b.textContent;b.textContent=t;setTimeout(()=>{b.textContent=o;delete b.dataset.zeker},4000);return false}
+document.addEventListener('change',e=>{if(e.target.id==='lSoort'){cache.soort=e.target.value;teken()}if(e.target.id==='lDagen'){cache.dagen=+e.target.value;teken()}});
+document.addEventListener('submit',async e=>{e.preventDefault();const f=e.target,F=new FormData(f),act=e.submitter?.value;
+ try{
+ if(f.id==='fLogin'){if(F.get('sub')){S.sub=F.get('sub').trim();S.region=F.get('region').trim()}
+  const email=F.get('email').trim(),pw=F.get('password');let j;
+  if(act==='nieuw'){j=await authPost('/signup/email-password',{email,password:pw,options:{displayName:F.get('name')||email.split('@')[0]}});if(!j.session)return loginScherm('Account aangemaakt. Bevestig eerst je e-mailadres via de link in je mailbox, en log daarna in.')}
+  else j=await authPost('/signin/email-password',{email,password:pw});
+  useSession(j.session);if(F.get('name'))S.name=F.get('name');save();return teken()}
+ if(f.id==='fNieuw'){const d=await gql(`mutation($n:String!){create_household(args:{name:$n}){id name}}`,{n:F.get('name')});house=d.create_household[0];tab='instellingen';return teken()}
+ if(f.id==='fJoin'){const d=await gql(`mutation($c:String!){join_household(args:{code:$c,as_role:"beheerder"}){id name}}`,{c:F.get('code').trim().toUpperCase()});house=d.join_household[0];return teken()}
+ if(f.id==='fTaak'){const o={who:F.get('who'),time:F.get('time'),kind:F.get('kind'),text:F.get('text').trim(),rep:F.get('rep'),date:F.get('rep')==='eenmalig'?F.get('date'):undefined};const id=cache.edit;
+  await wijzig(c=>{if(id){const t=c.tasks.find(x=>x.id===id);if(t)Object.assign(t,o)}else c.tasks.push({id:uid(),...o})},`Taak ${id?'gewijzigd':'toegevoegd'}: ${o.time} ${o.text}`,o.who);cache.edit=null;return teken()}
+ if(f.id==='fCon'){const ph=await foto(F.get('photo'));const id=cache.editc;const o={name:F.get('name').trim(),rel:F.get('rel').trim(),tel:nummer(F.get('tel')),type:F.get('type'),for:F.get('for')};
+  if(!/^\+\d{10,15}$/.test(o.tel))return toast('Vul een geldig WhatsApp-nummer in');
+  await wijzig(c=>{if(id){const x=c.contacts.find(y=>y.id===id);if(x){Object.assign(x,o);if(ph)x.photo=ph}}else c.contacts.push({id:uid(),photo:ph,...o})},`Familielid ${id?'gewijzigd':'toegevoegd'}: ${o.name}`);cache.editc=null;return teken()}
+ if(f.id==='fBer'){S.contact=F.get('as');save();const c=cfg.contacts.find(x=>x.id===S.contact);
+  await gql(`mutation($o:messages_insert_input!){insert_messages_one(object:$o){id}}`,{o:{household_id:house.id,from_name:c?c.name:(S.name||'Familie'),from_contact:c?c.id:null,to_who:F.get('to'),text:F.get('text').trim()}});toast('Bericht verstuurd');return teken()}
+ if(f.id==='fMode'){const m=+F.get('mode'),s=F.get('single');await wijzig(c=>{c.mode=m;c.single=s;if(m===1){const g=s==='p1'?'p2':'p1';c.tasks.forEach(t=>{if(t.who==='samen'){t.who=s;t.vanSamen=true}});c.people[g]&&(c.people[g].archived=true)}else{c.tasks.forEach(t=>{if(t.vanSamen){t.who='samen';delete t.vanSamen}});Object.values(c.people).forEach(p=>p.archived=false)}},`Aantal personen: ${m}`);return teken()}
+ if(f.dataset.persoon){const p=f.dataset.persoon,ph=await foto(F.get('photo'));await wijzig(c=>{c.people[p]=c.people[p]||{};c.people[p].name=F.get('name').trim();c.people[p].paused=!!F.get('paused');if(ph)c.people[p].photo=ph},`Persoon bijgewerkt: ${F.get('name').trim()}`,p);return teken()}
+ if(f.id==='fPins'){const a=F.get('pin'),b=F.get('pin2');if(!a&&!b)return;await wijzig(c=>{if(a)c.pin=a;if(b)c.pin2=b},'Codes op de tablet gewijzigd');return teken()}
+ }catch(err){if(f.id==='fLogin')return loginScherm(/invalid|incorrect/i.test(err.message)?'E-mail of wachtwoord klopt niet.':err.message);toast('Mislukt: '+err.message)}});
+setInterval(()=>{if(tab==='vandaag'&&house&&cfg&&document.visibilityState==='visible'&&!document.activeElement?.matches('input,select,textarea'))teken()},60000);
+teken();
+}
+</script>
+</body>
+</html>

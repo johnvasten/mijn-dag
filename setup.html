@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mijn Dag – database inrichten</title>
+<style>
+body{margin:0;font:17px/1.5 system-ui,sans-serif;background:#f4f6fa;color:#0f2340}
+main{max-width:760px;margin:0 auto;padding:24px 16px}
+h1{font-size:30px;margin:0 0 8px}
+.blok{background:#fff;border:2px solid #cdd8e8;border-radius:16px;padding:16px;margin:14px 0}
+label{display:grid;gap:4px;font-weight:700;margin:10px 0}
+input{font:inherit;padding:10px;border-radius:10px;border:2px solid #cdd8e8}
+button{font:inherit;font-weight:700;padding:12px 20px;border:0;border-radius:12px;background:#13803a;color:#fff;cursor:pointer;min-height:48px}
+button:disabled{background:#9aa}
+#log{white-space:pre-wrap;font:14px/1.5 ui-monospace,monospace;background:#0f2340;color:#d9e2f2;border-radius:12px;padding:12px;min-height:60px}
+.klein{font-size:14px;color:#4a5d78}
+</style>
+</head>
+<body>
+<main>
+<h1>Mijn Dag – database inrichten</h1>
+<p>Deze pagina maakt in jouw Nhost-project in één keer de tabellen en rechten aan die Mijn Dag nodig heeft. Je doet dit maar één keer. Opnieuw uitvoeren kan geen kwaad.</p>
+<div class="blok">
+<form id="f">
+<label>Subdomain van je Nhost-project<input name="sub" required value="bwxhahkbjtlfynbkhlcd"></label>
+<label>Regio<input name="region" required value="eu-central-1"></label>
+<label>Admin secret<input name="secret" type="password" required autocomplete="off"></label>
+<p class="klein">De admin secret vind je in het Nhost-dashboard onder Settings → Secrets (of Project → Settings → Hasura). Hij wordt alleen vanuit deze pagina rechtstreeks naar jouw Nhost-project gestuurd en nergens bewaard. Sluit deze pagina als je klaar bent.</p>
+<button id="go" type="submit">Database inrichten</button>
+</form>
+</div>
+<div id="log">Nog niet gestart.</div>
+</main>
+<script>
+{
+const SQL=`
+create extension if not exists pgcrypto;
+create table if not exists public.households(
+ id uuid primary key default gen_random_uuid(),
+ name text not null default 'Mijn Dag',
+ invite_code text not null unique default upper(substr(md5(random()::text),1,6)),
+ created_at timestamptz not null default now());
+create table if not exists public.household_members(
+ household_id uuid not null references public.households(id) on delete cascade,
+ user_id uuid not null references auth.users(id) on delete cascade,
+ role text not null default 'beheerder' check (role in ('beheerder','tablet')),
+ display_name text,
+ created_at timestamptz not null default now(),
+ primary key(household_id,user_id));
+create table if not exists public.household_config(
+ household_id uuid primary key references public.households(id) on delete cascade,
+ data jsonb not null default '{}'::jsonb,
+ updated_at timestamptz not null default now(),
+ updated_by uuid);
+create table if not exists public.task_done(
+ household_id uuid not null references public.households(id) on delete cascade,
+ day date not null,
+ task_id text not null,
+ by_who text,
+ done_at timestamptz not null default now(),
+ primary key(household_id,day,task_id));
+create table if not exists public.events(
+ id bigserial primary key,
+ household_id uuid not null references public.households(id) on delete cascade,
+ at timestamptz not null default now(),
+ kind text not null,
+ text text not null,
+ who text not null default '',
+ contact_id text not null default '',
+ source text not null default 'tablet');
+create index if not exists events_household_at on public.events(household_id,at desc);
+create table if not exists public.messages(
+ id uuid primary key default gen_random_uuid(),
+ household_id uuid not null references public.households(id) on delete cascade,
+ from_user uuid,
+ from_name text,
+ from_contact text,
+ to_who text not null default 'samen',
+ text text not null check (char_length(text)<=300),
+ created_at timestamptz not null default now(),
+ announced_at timestamptz,
+ read_at timestamptz,
+ reply text,
+ replied_at timestamptz);
+create index if not exists messages_household_created on public.messages(household_id,created_at desc);
+create table if not exists public.tablet_status(
+ household_id uuid primary key references public.households(id) on delete cascade,
+ last_seen timestamptz,
+ last_touch timestamptz,
+ battery int,
+ plugged boolean,
+ kiosk_locked boolean,
+ app_version text);
+
+create or replace function public.md_touch_config() returns trigger language plpgsql as $$
+begin new.updated_at=now(); return new; end $$;
+drop trigger if exists md_touch_config on public.household_config;
+create trigger md_touch_config before update on public.household_config for each row execute function public.md_touch_config();
+
+create or replace function public.md_cleanup() returns trigger language plpgsql as $$
+begin
+ delete from public.events where household_id=new.household_id and at < now()-interval '90 days';
+ delete from public.messages where household_id=new.household_id and created_at < now()-interval '30 days';
+ delete from public.task_done where household_id=new.household_id and day < current_date-14;
+ return new; end $$;
+drop trigger if exists md_cleanup on public.tablet_status;
+create trigger md_cleanup after insert or update on public.tablet_status for each row execute function public.md_cleanup();
+
+create or replace function public.create_household(hasura_session json, name text)
+returns setof public.households language plpgsql volatile as $$
+declare h public.households;
+begin
+ insert into public.households(name) values (coalesce(nullif(trim(name),''),'Mijn Dag')) returning * into h;
+ insert into public.household_members(household_id,user_id,role) values (h.id,(hasura_session->>'x-hasura-user-id')::uuid,'beheerder');
+ insert into public.household_config(household_id,data) values (h.id,'{}'::jsonb);
+ return next h;
+end $$;
+
+create or replace function public.join_household(hasura_session json, code text, as_role text)
+returns setof public.households language plpgsql volatile as $$
+declare h public.households;
+begin
+ select * into h from public.households where invite_code=upper(trim(code));
+ if not found then raise exception 'Onbekende koppelcode'; end if;
+ insert into public.household_members(household_id,user_id,role)
+  values (h.id,(hasura_session->>'x-hasura-user-id')::uuid,case when as_role='tablet' then 'tablet' else 'beheerder' end)
+  on conflict (household_id,user_id) do update set role=excluded.role;
+ return next h;
+end $$;
+
+create or replace function public.new_invite_code(hasura_session json, household uuid)
+returns setof public.households language plpgsql volatile as $$
+begin
+ if not exists(select 1 from public.household_members m where m.household_id=household and m.user_id=(hasura_session->>'x-hasura-user-id')::uuid and m.role='beheerder')
+  then raise exception 'Geen beheerder'; end if;
+ return query update public.households set invite_code=upper(substr(md5(random()::text),1,6)) where id=household returning *;
+end $$;
+`;
+const T=['households','household_members','household_config','task_done','events','messages','tablet_status'];
+const member={household:{members:{user_id:{_eq:'X-Hasura-User-Id'}}}};
+const beheerder={household:{members:{_and:[{user_id:{_eq:'X-Hasura-User-Id'}},{role:{_eq:'beheerder'}}]}}};
+const src='default',tb=n=>({schema:'public',name:n});
+const OPS=[
+ ...T.map(n=>({type:'pg_track_table',args:{source:src,table:tb(n)}})),
+ {type:'pg_create_array_relationship',args:{source:src,table:tb('households'),name:'members',using:{foreign_key_constraint_on:{table:tb('household_members'),column:'household_id'}}}},
+ ...T.slice(1).map(n=>({type:'pg_create_object_relationship',args:{source:src,table:tb(n),name:'household',using:{foreign_key_constraint_on:'household_id'}}})),
+ {type:'pg_create_select_permission',args:{source:src,table:tb('households'),role:'user',permission:{columns:'*',filter:{members:{user_id:{_eq:'X-Hasura-User-Id'}}}}}},
+ {type:'pg_create_select_permission',args:{source:src,table:tb('household_members'),role:'user',permission:{columns:'*',filter:member}}},
+ {type:'pg_create_update_permission',args:{source:src,table:tb('household_members'),role:'user',permission:{columns:['display_name'],filter:{user_id:{_eq:'X-Hasura-User-Id'}},check:{}}}},
+ {type:'pg_create_delete_permission',args:{source:src,table:tb('household_members'),role:'user',permission:{filter:beheerder}}},
+ {type:'pg_create_select_permission',args:{source:src,table:tb('household_config'),role:'user',permission:{columns:'*',filter:member}}},
+ {type:'pg_create_update_permission',args:{source:src,table:tb('household_config'),role:'user',permission:{columns:['data'],filter:member,check:member,set:{updated_by:'X-Hasura-User-Id'}}}},
+ {type:'pg_create_select_permission',args:{source:src,table:tb('task_done'),role:'user',permission:{columns:'*',filter:member}}},
+ {type:'pg_create_insert_permission',args:{source:src,table:tb('task_done'),role:'user',permission:{columns:['household_id','day','task_id','by_who','done_at'],check:member}}},
+ {type:'pg_create_delete_permission',args:{source:src,table:tb('task_done'),role:'user',permission:{filter:member}}},
+ {type:'pg_create_select_permission',args:{source:src,table:tb('events'),role:'user',permission:{columns:'*',filter:member,allow_aggregations:true}}},
+ {type:'pg_create_insert_permission',args:{source:src,table:tb('events'),role:'user',permission:{columns:['household_id','at','kind','text','who','contact_id','source'],check:member}}},
+ {type:'pg_create_select_permission',args:{source:src,table:tb('messages'),role:'user',permission:{columns:'*',filter:member}}},
+ {type:'pg_create_insert_permission',args:{source:src,table:tb('messages'),role:'user',permission:{columns:['household_id','from_name','from_contact','to_who','text'],check:member,set:{from_user:'X-Hasura-User-Id'}}}},
+ {type:'pg_create_update_permission',args:{source:src,table:tb('messages'),role:'user',permission:{columns:['announced_at','read_at','reply','replied_at'],filter:member,check:member}}},
+ {type:'pg_create_select_permission',args:{source:src,table:tb('tablet_status'),role:'user',permission:{columns:'*',filter:member}}},
+ {type:'pg_create_insert_permission',args:{source:src,table:tb('tablet_status'),role:'user',permission:{columns:['household_id','last_seen','last_touch','battery','plugged','kiosk_locked','app_version'],check:member}}},
+ {type:'pg_create_update_permission',args:{source:src,table:tb('tablet_status'),role:'user',permission:{columns:['last_seen','last_touch','battery','plugged','kiosk_locked','app_version'],filter:member,check:member}}},
+ ...['create_household','join_household','new_invite_code'].map(n=>({type:'pg_track_function',args:{source:src,function:tb(n),configuration:{exposed_as:'mutation',session_argument:'hasura_session'}}})),
+ ...['create_household','join_household','new_invite_code'].map(n=>({type:'pg_create_function_permission',args:{source:src,function:tb(n),role:'user'}})),
+];
+const log=t=>{const l=document.getElementById('log');l.textContent+=t+'\n';l.scrollTop=l.scrollHeight};
+document.getElementById('f').addEventListener('submit',async e=>{
+ e.preventDefault();const F=new FormData(e.target);const sub=F.get('sub').trim(),reg=F.get('region').trim(),secret=F.get('secret');
+ const base=`https://${sub}.hasura.${reg}.nhost.run`;const H={'Content-Type':'application/json','x-hasura-admin-secret':secret};
+ const btn=document.getElementById('go');btn.disabled=true;document.getElementById('log').textContent='';
+ try{
+  log('1. Tabellen en functies aanmaken…');
+  let r=await fetch(base+'/v2/query',{method:'POST',headers:H,body:JSON.stringify({type:'run_sql',args:{source:src,sql:SQL,cascade:false,read_only:false}})});
+  let j=await r.json();if(!r.ok)throw new Error(j.error||JSON.stringify(j));log('   gelukt');
+  log('2. Tabellen, koppelingen en rechten instellen…');
+  let ok=0,skip=0;
+  for(const op of OPS){r=await fetch(base+'/v1/metadata',{method:'POST',headers:H,body:JSON.stringify(op)});j=await r.json().catch(()=>({}));
+   if(r.ok)ok++;else if(/already|exists|defined/i.test(j.error||''))skip++;else{log('   let op: '+op.type+' '+JSON.stringify(op.args.table||op.args.function)+' → '+(j.error||r.status))}}
+  log(`   ${ok} ingesteld, ${skip} stonden er al`);
+  log('3. Controle…');
+  r=await fetch(base+'/v1/metadata',{method:'POST',headers:H,body:JSON.stringify({type:'reload_metadata',args:{reload_remote_schemas:false}})});
+  log(r.ok?'   klaar! Je kunt deze pagina sluiten.':'   herladen gaf een fout, maar de inrichting is waarschijnlijk wel gelukt.');
+ }catch(err){log('MISLUKT: '+err.message+'\nControleer subdomain, regio en admin secret. Krijg je "Failed to fetch", dan blokkeert de browser de verbinding: open deze pagina dan via het webadres (GitHub Pages) in plaats van als bestand.')}
+ finally{btn.disabled=false;document.querySelector('[name=secret]').value=''}
+});
+}
+</script>
+</body>
+</html>
